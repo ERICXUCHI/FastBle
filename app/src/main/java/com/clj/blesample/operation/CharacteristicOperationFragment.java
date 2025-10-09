@@ -267,7 +267,7 @@ public class CharacteristicOperationFragment extends Fragment {
                                 setNotifyActive(true);
                                 
                                 // 开始新的数据收集会话
-                                String sessionFile = com.clj.blesample.utils.FileUtils.startNewSession(getActivity(), bleDevice.getMac());
+                                String sessionFile = com.clj.blesample.utils.FileUtils.startNewSession(getActivity(), bleDevice.getMac(), bleDevice.getName(), characteristic.getUuid().toString());
                                 if (sessionFile != null) {
                                     android.util.Log.d("BLE_SESSION", "通知会话已开始: " + sessionFile);
                                     android.widget.Toast.makeText(getActivity(), "数据收集会话已开始，退出页面后继续运行", android.widget.Toast.LENGTH_SHORT).show();
@@ -394,7 +394,7 @@ public class CharacteristicOperationFragment extends Fragment {
                                 setIndicateActive(true);
                                 
                                 // 开始新的数据收集会话
-                                String sessionFile = com.clj.blesample.utils.FileUtils.startNewSession(getActivity(), bleDevice.getMac());
+                                String sessionFile = com.clj.blesample.utils.FileUtils.startNewSession(getActivity(), bleDevice.getMac(), bleDevice.getName(), characteristic.getUuid().toString());
                                 if (sessionFile != null) {
                                     android.util.Log.d("BLE_SESSION", "指示会话已开始: " + sessionFile);
                                     android.widget.Toast.makeText(getActivity(), "数据收集会话已开始，退出页面后继续运行", android.widget.Toast.LENGTH_SHORT).show();

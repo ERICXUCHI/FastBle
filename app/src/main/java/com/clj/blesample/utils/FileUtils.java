@@ -17,6 +17,16 @@ import java.util.Map;
  * 文件工具类，用于保存BLE数据到文件
  */
 public class FileUtils {
+
+    private static final FileUtils INSTANCE = new FileUtils();
+
+    private FileUtils() {
+    }
+
+    public static FileUtils getInstance() {
+        return INSTANCE;
+    }
+    
     
     private static final String TAG = "FileUtils";
     private static final String FOLDER_NAME = "FastBleData";
@@ -32,7 +42,7 @@ public class FileUtils {
      * @param deviceMac 设备MAC地址
      * @return 会话文件路径
      */
-    public static String startNewSession(Context context, String deviceMac) {
+    public static String startNewSession(Context context, String deviceMac, String deviceName, String characteristicUuid) {
         try {
             // 生成会话时间戳
             String sessionTime = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
@@ -52,6 +62,8 @@ public class FileUtils {
             FileWriter writer = new FileWriter(sessionFile);
             String sessionStart = String.format("=== BLE数据收集会话开始 ===\n");
             sessionStart += String.format("设备MAC: %s\n", deviceMac);
+            sessionStart += String.format("设备名称: %s\n", deviceName);
+            sessionStart += String.format("特征UUID: %s\n", characteristicUuid);
             sessionStart += String.format("会话时间: %s\n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date()));
             sessionStart += String.format("文件路径: %s\n", sessionFile);
             sessionStart += String.format("=====================================\n\n");
@@ -112,8 +124,8 @@ public class FileUtils {
             // 追加数据到该设备的会话文件
             FileWriter writer = new FileWriter(sessionFile, true);
             String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-            String logEntry = String.format("[%s] Device:%s UUID:%s Data:%s\n", 
-                timestamp, deviceName, characteristicUuid, data);
+            String logEntry = String.format("[%s] Data:%s\n", 
+                timestamp, data);
             writer.write(logEntry);
             writer.flush();
             writer.close();
