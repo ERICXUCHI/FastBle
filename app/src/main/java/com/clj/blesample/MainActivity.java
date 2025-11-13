@@ -310,8 +310,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 Log.d(TAG, "扫描到设备: " + (deviceName != null ? deviceName : "未知设备") + " MAC: " + bleDevice.getMac());
                 
                 // 简单过滤：只显示以"i"开头的设备
-                if (deviceName != null && deviceName.toLowerCase().startsWith("i")) {
-                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (以i开头)");
+                if (deviceName != null && (deviceName.toLowerCase().startsWith("imu") || deviceName.toLowerCase().startsWith("ecg") || deviceName.toLowerCase().startsWith("ppg")) ) {
+                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (imu or ecg or ppg)");
                     mDeviceAdapter.addDevice(bleDevice);
                     mDeviceAdapter.notifyDataSetChanged();
                 } else {
@@ -510,43 +510,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private boolean shouldFilterDevices() {
         // 暂时禁用过滤，先确保能扫描到设备
         return false;
-    }
-    
-    /**
-     * 检查设备名称是否匹配过滤器
-     * @param deviceName 设备名称
-     * @return 是否匹配
-     */
-    private boolean matchesDeviceFilter(String deviceName) {
-        // 如果设备名称为null，跳过
-        if (deviceName == null) {
-            return false;
-        }
-        
-        String str_name = et_name.getText().toString();
-        if (TextUtils.isEmpty(str_name)) {
-            // 默认只显示以"i"开头的设备
-            return deviceName.toLowerCase().startsWith("i");
-        } else {
-            // 使用自定义过滤规则
-            String[] names = str_name.split(",");
-            for (String name : names) {
-                name = name.trim();
-                if (name.endsWith("*")) {
-                    // 支持通配符，如"i*"表示以i开头的设备
-                    String prefix = name.substring(0, name.length() - 1).toLowerCase();
-                    if (deviceName.toLowerCase().startsWith(prefix)) {
-                        return true;
-                    }
-                } else {
-                    // 精确匹配
-                    if (deviceName.equalsIgnoreCase(name)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
     }
 
     private boolean checkGPSIsOpen() {
