@@ -64,7 +64,7 @@ public class FileUtils {
             sessionStart += String.format("设备MAC: %s\n", deviceMac);
             sessionStart += String.format("设备名称: %s\n", deviceName);
             sessionStart += String.format("特征UUID: %s\n", characteristicUuid);
-            sessionStart += String.format("会话时间: %s\n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date()));
+            sessionStart += String.format("会话时间: %s\n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date()));
             sessionStart += String.format("文件路径: %s\n", sessionFile);
             sessionStart += String.format("=====================================\n\n");
             writer.write(sessionStart);
@@ -123,7 +123,7 @@ public class FileUtils {
         try {
             // 追加数据到该设备的会话文件
             FileWriter writer = new FileWriter(sessionFile, true);
-            String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
+            String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date());
             String logEntry = String.format("[%s] Data:%s\n", 
                 timestamp, data);
             writer.write(logEntry);
@@ -152,7 +152,7 @@ public class FileUtils {
                 FileWriter writer = new FileWriter(sessionFile, true);
                 String sessionEnd = String.format("\n=== BLE数据收集会话结束 ===\n");
                 sessionEnd += String.format("设备MAC: %s\n", deviceMac);
-                sessionEnd += String.format("结束时间: %s\n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date()));
+                sessionEnd += String.format("结束时间: %s\n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date()));
                 sessionEnd += String.format("会话文件: %s\n", sessionFile);
                 sessionEnd += String.format("=====================================\n");
                 writer.write(sessionEnd);
@@ -192,7 +192,7 @@ public class FileUtils {
             android.content.SharedPreferences prefs = context.getSharedPreferences("BLE_DATA", Context.MODE_PRIVATE);
             android.content.SharedPreferences.Editor editor = prefs.edit();
             
-            String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
+            String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date());
             String key = "ble_data_" + System.currentTimeMillis();
             String value = String.format("[%s] Device:%s UUID:%s Data:%s", 
                 timestamp, deviceName, characteristicUuid, data);

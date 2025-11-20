@@ -214,7 +214,7 @@ public class ServiceListFragment extends Fragment {
 
 //        Toast.makeText(getActivity(), BleName, Toast.LENGTH_SHORT).show();
 
-        if (BleName.toLowerCase().startsWith("imu")) {
+        if (BleName.toLowerCase().endsWith("3.11")) {
             // 查找UUID=0000ae30开头的服务
             BluetoothGattService targetService = null;
             for (BluetoothGattService service : gatt.getServices()) {
@@ -230,7 +230,7 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=0000ae01开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -239,10 +239,10 @@ public class ServiceListFragment extends Fragment {
                     // 找到目标特征，执行写入操作
                     // 先写入"29"
                     writeToCharacteristic(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString(), "29");
-                    Toast.makeText(getActivity(), "写入29成功", Toast.LENGTH_SHORT).show();
+//                    Toast.makeText(getActivity(), "写入29成功", Toast.LENGTH_SHORT).show();
 
                     // 再写入设置指令
-                    writeToCharacteristic(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString(), "1205ff000432010305ff0f");
+                    writeToCharacteristic(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString(), "1205ff000414010305ff0f");
                     Toast.makeText(getActivity(), "IMU 设置成功", Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -251,7 +251,7 @@ public class ServiceListFragment extends Fragment {
             Toast.makeText(getActivity(), "在服务中未找到UUID=0000ae01开头的特征", Toast.LENGTH_SHORT).show();
         }
         else {
-            Toast.makeText(getActivity(), "ECG PPG 设置成功", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getActivity(), "设置成功", Toast.LENGTH_SHORT).show();
             return;
         }
     }
@@ -323,7 +323,7 @@ public class ServiceListFragment extends Fragment {
         }
 
         // 查找UUID=0000ae30开头的服务
-        if (BleName.toLowerCase().startsWith("imu")) {
+        if (BleName.toLowerCase().endsWith("3.11")) {
             
             BluetoothGattService targetService = null;
             for (BluetoothGattService service : gatt.getServices()) {
@@ -339,7 +339,7 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=0000ae02开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -369,7 +369,7 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=6e400003开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -399,7 +399,7 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=6e400003开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -412,7 +412,35 @@ public class ServiceListFragment extends Fragment {
             }
             Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
         }
+        else if (BleName.toLowerCase().startsWith("imu")) {
+            // 查找UUID=0000ae30开头的服务
+            BluetoothGattService targetService = null;
+            for (BluetoothGattService service : gatt.getServices()) {
+                String serviceUuid = service.getUuid().toString().toLowerCase();
+                if (serviceUuid.startsWith("6e400001")) {
+                    targetService = service;
+                    break;
+                }
+            }
 
+            if (targetService == null) {
+                Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+
+            // 在找到的服务中查找UUID=6e400003开头的特征
+            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
+                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
+                if (characteristicUuid.startsWith("6e400003")) {
+                    // 找到目标特征，开启通知
+                    enableNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
+                    return;
+                }
+            }
+            Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
+        }
         else {
             Toast.makeText(getActivity(), "PPG 采集成功", Toast.LENGTH_SHORT).show();
             return;
@@ -443,7 +471,7 @@ public class ServiceListFragment extends Fragment {
             return;
         }
 
-        if (BleName.toLowerCase().startsWith("imu")) {
+        if (BleName.toLowerCase().endsWith("3.11")) {
         // 查找UUID=0000ae30开头的服务
             BluetoothGattService targetService = null;
             for (BluetoothGattService service : gatt.getServices()) {
@@ -487,7 +515,7 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=6e400003开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -515,7 +543,35 @@ public class ServiceListFragment extends Fragment {
                 return;
             }
 
-            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
+
+            // 在找到的服务中查找UUID=6e400003开头的特征
+            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
+                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
+                if (characteristicUuid.startsWith("6e400003")) {
+                    // 找到目标特征，停止通知
+                    stopNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
+                    return;
+                }
+            }
+            Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
+        }
+        else if (BleName.toLowerCase().startsWith("imu")) {
+            // 查找UUID=6e400001开头的服务
+            BluetoothGattService targetService = null;
+            for (BluetoothGattService service : gatt.getServices()) {
+                String serviceUuid = service.getUuid().toString().toLowerCase();
+                if (serviceUuid.startsWith("6e400001")) {
+                    targetService = service;
+                    break;
+                }
+            }
+            if (targetService == null) {
+                Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
 
             // 在找到的服务中查找UUID=6e400003开头的特征
             for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
@@ -545,7 +601,7 @@ public class ServiceListFragment extends Fragment {
         String sessionFile = FileUtils.startNewSession(getActivity(), bleDevice.getMac(), bleDevice.getName(), characteristicUuid);
         if (sessionFile != null) {
             android.util.Log.d("BLE_SESSION", "自动采集会话已开始: " + sessionFile);
-            Toast.makeText(getActivity(), "数据采集会话已开始，退出页面后继续运行: " + sessionFile, Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "数据采集会话已开始，退出页面后继续运行: " + sessionFile, Toast.LENGTH_SHORT).show();
         }
 
         // 开启通知
@@ -560,7 +616,7 @@ public class ServiceListFragment extends Fragment {
                             getActivity().runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(getActivity(), "通知开启成功，开始数据采集", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(getActivity(), "通知开启成功，开始数据采集，退出页面后继续运行", Toast.LENGTH_SHORT).show();
                                 }
                             });
                         }
@@ -627,7 +683,7 @@ public class ServiceListFragment extends Fragment {
         String endedFile = FileUtils.endCurrentSession(bleDevice.getMac());
         if (endedFile != null) {
             android.util.Log.d("BLE_SESSION", "自动采集会话已结束: " + endedFile);
-            Toast.makeText(getActivity(), "数据采集会话已结束: " + endedFile, Toast.LENGTH_SHORT).show();
+//            Toast.makeText(getActivity(), "数据采集会话已结束: " + endedFile, Toast.LENGTH_SHORT).show();
         }
 
         // 停止通知
