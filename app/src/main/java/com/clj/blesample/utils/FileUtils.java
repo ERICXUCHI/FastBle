@@ -29,7 +29,7 @@ public class FileUtils {
     
     
     private static final String TAG = "FileUtils";
-    private static final String FOLDER_NAME = "FastBleData";
+    private static final String FOLDER_NAME = "6分钟";
     
     // 会话相关变量 - 为每个设备维护独立的会话
     private static Map<String, String> deviceSessionFiles = new HashMap<>();
@@ -55,7 +55,7 @@ public class FileUtils {
             }
             
             // 创建会话文件，包含设备MAC地址
-            String fileName = "BLE_Session_" + sessionTime + "_" + deviceMac.replace(":", "") + ".txt";
+            String fileName = "6MWT_" + sessionTime + "_" + deviceName.replace(":", "") + ".txt";
             String sessionFile = new File(dataDir, fileName).getAbsolutePath();
             
             // 写入会话开始信息
