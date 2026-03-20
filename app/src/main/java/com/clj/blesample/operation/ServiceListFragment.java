@@ -2,6 +2,7 @@ package com.clj.blesample.operation;
 
 import android.annotation.TargetApi;
 import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattService;
 import android.content.Context;
 import android.os.Build;
@@ -12,9 +13,12 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import android.text.TextUtils;
 
 import androidx.fragment.app.Fragment;
 
@@ -27,6 +31,7 @@ import com.clj.fastble.exception.BleException;
 import com.clj.fastble.utils.HexUtil;
 import com.clj.blesample.utils.FileUtils;
 
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -36,28 +41,33 @@ import java.util.Map;
 public class ServiceListFragment extends Fragment {
 
     private TextView txt_name, txt_mac;
-    private Button btn_auto_operation;
-    private Button btn_auto_collection;
-    private Button btn_stop_collection;
+    private Button btn_reset;
+    private Button btn_start;
+    private Button btn_stop;
+    private EditText et_custom_command;
+    private Button btn_send;
     private ResultAdapter mResultAdapter;
-    
-    // 静态变量跟踪通知状态，防止退出页面时自动停止
-    private static Map<String, Boolean> deviceNotifyStatus = new HashMap<>();
-    
-    /**
-     * 获取当前设备的通知状态
-     */
-    private boolean isNotifyActive(BleDevice bleDevice) {
+
+    private static final Map<String, Boolean> deviceNotifyStatus = new HashMap<>();
+
+    public static boolean isNotifyActive(BleDevice bleDevice) {
+        if (bleDevice == null) {
+            return false;
+        }
         String deviceKey = bleDevice.getMac();
         return deviceNotifyStatus.containsKey(deviceKey) && deviceNotifyStatus.get(deviceKey);
     }
-    
-    /**
-     * 设置当前设备的通知状态
-     */
-    private void setNotifyActive(BleDevice bleDevice, boolean active) {
+
+    private static void setNotifyActive(BleDevice bleDevice, boolean active) {
         String deviceKey = bleDevice.getMac();
         deviceNotifyStatus.put(deviceKey, active);
+    }
+
+    public static void clearNotifyStatus(BleDevice bleDevice) {
+        if (bleDevice != null) {
+            deviceNotifyStatus.remove(bleDevice.getMac());
+            android.util.Log.d("ServiceListFragment", "已清除设备通知状态: " + bleDevice.getMac());
+        }
     }
 
     @Override
@@ -71,9 +81,11 @@ public class ServiceListFragment extends Fragment {
     private void initView(View v) {
         txt_name = (TextView) v.findViewById(R.id.txt_name);
         txt_mac = (TextView) v.findViewById(R.id.txt_mac);
-        btn_auto_operation = (Button) v.findViewById(R.id.btn_auto_operation);
-        btn_auto_collection = (Button) v.findViewById(R.id.btn_auto_collection);
-        btn_stop_collection = (Button) v.findViewById(R.id.btn_stop_collection);
+        btn_reset = (Button) v.findViewById(R.id.btn_reset);
+        btn_start = (Button) v.findViewById(R.id.btn_start);
+        btn_stop = (Button) v.findViewById(R.id.btn_stop);
+        et_custom_command = (EditText) v.findViewById(R.id.et_custom_command);
+        btn_send = (Button) v.findViewById(R.id.btn_send);
 
         mResultAdapter = new ResultAdapter(getActivity());
         ListView listView_device = (ListView) v.findViewById(R.id.list_service);
@@ -87,27 +99,45 @@ public class ServiceListFragment extends Fragment {
             }
         });
 
-        // 设置自动操作按钮点击事件
-        btn_auto_operation.setOnClickListener(new View.OnClickListener() {
+        btn_reset.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                performAutoConnectOperation();
+                writeEcgCommand("reset");
             }
         });
 
-        // 设置自动采集按钮点击事件
-        btn_auto_collection.setOnClickListener(new View.OnClickListener() {
+        btn_start.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                performAutoCollectionOperation();
+                writeEcgCommand("start");
             }
         });
 
-        // 设置停止采集按钮点击事件
-        btn_stop_collection.setOnClickListener(new View.OnClickListener() {
+        btn_send.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                performStopCollectionOperation();
+                if (et_custom_command == null || getActivity() == null) {
+                    return;
+                }
+                String text = et_custom_command.getText() != null
+                        ? et_custom_command.getText().toString().trim() : "";
+                if (TextUtils.isEmpty(text)) {
+                    Toast.makeText(getActivity(), "请输入要发送的内容", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                writeEcgCommand(text);
+            }
+        });
+
+        btn_stop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                writeEcgCommand("stop", new Runnable() {
+                    @Override
+                    public void run() {
+                        performStopCollectionOperation();
+                    }
+                });
             }
         });
     }
@@ -122,10 +152,126 @@ public class ServiceListFragment extends Fragment {
         txt_mac.setText(String.valueOf(getActivity().getString(R.string.mac) + mac));
 
         mResultAdapter.clear();
-        for (BluetoothGattService service : gatt.getServices()) {
-            mResultAdapter.addResult(service);
+        if (gatt != null) {
+            for (BluetoothGattService service : gatt.getServices()) {
+                mResultAdapter.addResult(service);
+            }
         }
         mResultAdapter.notifyDataSetChanged();
+
+        if (gatt != null && isEcgDevice(bleDevice) && !isNotifyActive(bleDevice)) {
+            BluetoothGattService nusService = findService(gatt, "6e400001");
+            if (nusService != null) {
+                BluetoothGattCharacteristic notifyCh = findCharacteristic(nusService, "6e400003");
+                if (notifyCh != null) {
+                    enableNotification(bleDevice, nusService.getUuid().toString(), notifyCh.getUuid().toString());
+                }
+            }
+        }
+    }
+
+    private static boolean isEcgDevice(BleDevice bleDevice) {
+        String n = bleDevice != null ? bleDevice.getName() : null;
+        return n != null && n.toLowerCase().contains("ecg");
+    }
+
+    private static final String ECG_CMD_LINE_ENDING = "\r\n";
+
+    private void writeEcgCommand(String ascii) {
+        writeEcgCommand(ascii, null);
+    }
+
+    private void writeEcgCommand(final String ascii, final Runnable onWriteSuccessUi) {
+        if (getActivity() == null) {
+            return;
+        }
+        BleDevice bleDevice = ((OperationActivity) getActivity()).getBleDevice();
+        if (bleDevice == null) {
+            Toast.makeText(getActivity(), "设备未连接", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!isEcgDevice(bleDevice)) {
+            Toast.makeText(getActivity(), "非 ECG 设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
+        if (gatt == null) {
+            Toast.makeText(getActivity(), "GATT连接不可用", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BluetoothGattService service = findService(gatt, "6e400001");
+        if (service == null) {
+            Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BluetoothGattCharacteristic writeCh = findCharacteristic(service, "6e400002");
+        if (writeCh == null) {
+            Toast.makeText(getActivity(), "未找到可写特征 6e400002", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int props = writeCh.getProperties();
+        if ((props & BluetoothGattCharacteristic.PROPERTY_WRITE) == 0
+                && (props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) == 0) {
+            Toast.makeText(getActivity(), "特征不可写", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String serviceUuid = service.getUuid().toString();
+        final String charUuid = writeCh.getUuid().toString();
+        byte[] data = (ascii + ECG_CMD_LINE_ENDING).getBytes(Charset.forName("UTF-8"));
+        BleManager.getInstance().write(
+                bleDevice,
+                serviceUuid,
+                charUuid,
+                data,
+                new BleWriteCallback() {
+                    @Override
+                    public void onWriteSuccess(int current, int total, byte[] justWrite) {
+                        if (getActivity() == null) {
+                            return;
+                        }
+                        getActivity().runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (onWriteSuccessUi != null) {
+                                    onWriteSuccessUi.run();
+                                }
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onWriteFailure(BleException exception) {
+                        if (getActivity() == null) {
+                            return;
+                        }
+                        getActivity().runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(getActivity(), "写入失败: " + exception.toString(), Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
+                });
+    }
+
+    private static BluetoothGattService findService(BluetoothGatt gatt, String prefix) {
+        for (BluetoothGattService service : gatt.getServices()) {
+            String serviceUuid = service.getUuid().toString().toLowerCase();
+            if (serviceUuid.startsWith(prefix)) {
+                return service;
+            }
+        }
+        return null;
+    }
+
+    private static BluetoothGattCharacteristic findCharacteristic(BluetoothGattService service, String prefix) {
+        for (BluetoothGattCharacteristic characteristic : service.getCharacteristics()) {
+            String uuid = characteristic.getUuid().toString().toLowerCase();
+            if (uuid.startsWith(prefix)) {
+                return characteristic;
+            }
+        }
+        return null;
     }
 
     private class ResultAdapter extends BaseAdapter {
@@ -590,21 +736,26 @@ public class ServiceListFragment extends Fragment {
         }
     }
 
-    /**
-     * 开启通知功能并开始数据收集
-     */
     private void enableNotification(BleDevice bleDevice, String serviceUuid, String characteristicUuid) {
-        // 设置通知状态为活跃
+        startBleDataCollection(getActivity(), bleDevice, serviceUuid, characteristicUuid);
+    }
+
+    private void stopNotification(BleDevice bleDevice, String serviceUuid, String characteristicUuid) {
+        stopBleDataCollection(getActivity(), bleDevice, serviceUuid, characteristicUuid);
+    }
+
+    private static void startBleDataCollection(final Context context, final BleDevice bleDevice,
+                                               String serviceUuid, final String characteristicUuid) {
+        if (context == null || bleDevice == null) {
+            return;
+        }
         setNotifyActive(bleDevice, true);
-        
-        // 开始新的数据收集会话
-        String sessionFile = FileUtils.startNewSession(getActivity(), bleDevice.getMac(), bleDevice.getName(), characteristicUuid);
+
+        String sessionFile = FileUtils.startNewSession(context, bleDevice.getMac(), bleDevice.getName(), characteristicUuid);
         if (sessionFile != null) {
             android.util.Log.d("BLE_SESSION", "自动采集会话已开始: " + sessionFile);
-//            Toast.makeText(getActivity(), "数据采集会话已开始，退出页面后继续运行: " + sessionFile, Toast.LENGTH_SHORT).show();
         }
 
-        // 开启通知
         BleManager.getInstance().notify(
                 bleDevice,
                 serviceUuid,
@@ -612,11 +763,12 @@ public class ServiceListFragment extends Fragment {
                 new BleNotifyCallback() {
                     @Override
                     public void onNotifySuccess() {
-                        if (getActivity() != null) {
-                            getActivity().runOnUiThread(new Runnable() {
+                        android.util.Log.d("BLE_SESSION", "通知开启成功");
+                        if (context instanceof android.app.Activity) {
+                            ((android.app.Activity) context).runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(getActivity(), "通知开启成功，开始数据采集，退出页面后继续运行", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(context, "通知开启成功，开始数据采集，退出页面后继续运行", Toast.LENGTH_SHORT).show();
                                 }
                             });
                         }
@@ -624,13 +776,12 @@ public class ServiceListFragment extends Fragment {
 
                     @Override
                     public void onNotifyFailure(BleException exception) {
-                        // 通知失败时重置状态
                         setNotifyActive(bleDevice, false);
-                        if (getActivity() != null) {
-                            getActivity().runOnUiThread(new Runnable() {
+                        if (context instanceof android.app.Activity) {
+                            ((android.app.Activity) context).runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(getActivity(), "通知开启失败: " + exception.toString(), Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(context, "通知开启失败: " + exception.toString(), Toast.LENGTH_SHORT).show();
                                 }
                             });
                         }
@@ -638,27 +789,20 @@ public class ServiceListFragment extends Fragment {
 
                     @Override
                     public void onCharacteristicChanged(byte[] data) {
-                        // 检查通知状态，只有活跃状态才保存数据
                         if (!isNotifyActive(bleDevice)) {
                             return;
                         }
-                        
-                        // 保存接收到的数据
                         String hexData = HexUtil.formatHexString(data, true);
                         String deviceName = bleDevice.getName() != null ? bleDevice.getName() : bleDevice.getMac();
-                        
                         android.util.Log.d("BLE_DATA", "自动采集收到数据: " + hexData + " 设备: " + deviceName);
-                        android.util.Log.d("BLE_DEBUG", "当前通知状态 - isNotifyActive: " + isNotifyActive(bleDevice));
-                        
                         try {
-                            // 使用静态方式获取Context，避免getActivity()崩溃
                             if (com.clj.blesample.MainActivity.getAppContext() != null) {
                                 FileUtils.saveDataToFile(
-                                    com.clj.blesample.MainActivity.getAppContext(), 
-                                    hexData, 
-                                    deviceName, 
-                                    characteristicUuid,
-                                    bleDevice.getMac()
+                                        com.clj.blesample.MainActivity.getAppContext(),
+                                        hexData,
+                                        deviceName,
+                                        characteristicUuid,
+                                        bleDevice.getMac()
                                 );
                                 android.util.Log.d("BLE_DATA", "自动采集数据已保存到文件");
                             } else {
@@ -672,27 +816,135 @@ public class ServiceListFragment extends Fragment {
         );
     }
 
-    /**
-     * 停止通知功能并结束数据收集
-     */
-    private void stopNotification(BleDevice bleDevice, String serviceUuid, String characteristicUuid) {
-        // 设置通知状态为非活跃
+    private static void stopBleDataCollection(Context context, BleDevice bleDevice,
+                                              String serviceUuid, String characteristicUuid) {
+        if (bleDevice == null) {
+            return;
+        }
         setNotifyActive(bleDevice, false);
-        
-        // 结束当前数据收集会话
         String endedFile = FileUtils.endCurrentSession(bleDevice.getMac());
         if (endedFile != null) {
             android.util.Log.d("BLE_SESSION", "自动采集会话已结束: " + endedFile);
-//            Toast.makeText(getActivity(), "数据采集会话已结束: " + endedFile, Toast.LENGTH_SHORT).show();
         }
-
-        // 停止通知
         BleManager.getInstance().stopNotify(bleDevice, serviceUuid, characteristicUuid);
-        
-        Toast.makeText(getActivity(), "采集已停止", Toast.LENGTH_SHORT).show();
+        if (context != null) {
+            Toast.makeText(context, "采集已停止", Toast.LENGTH_SHORT).show();
+        }
         android.util.Log.d("BLE_NOTIFY", "通知已停止，设备: " + bleDevice.getMac());
     }
-    
-    
 
+    public static boolean startCollectionForDevice(Context context, BleDevice bleDevice) {
+        if (context == null || bleDevice == null) {
+            return false;
+        }
+        if (isNotifyActive(bleDevice)) {
+            android.util.Log.d("ServiceListFragment", "设备 " + bleDevice.getMac() + " 通知已在运行中");
+            return false;
+        }
+        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
+        if (gatt == null) {
+            android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " GATT连接不可用");
+            return false;
+        }
+        String bleName = bleDevice.getName() != null ? bleDevice.getName() : "";
+        if (bleName.toLowerCase().endsWith("3.11")) {
+            BluetoothGattService targetService = findService(gatt, "0000ae30");
+            if (targetService == null) {
+                android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " 未找到UUID=0000ae30开头的服务");
+                return false;
+            }
+            BluetoothGattCharacteristic targetCharacteristic = findCharacteristic(targetService, "0000ae02");
+            if (targetCharacteristic == null) {
+                android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " 在服务中未找到UUID=0000ae02开头的特征");
+                return false;
+            }
+            startBleDataCollection(context, bleDevice,
+                    targetService.getUuid().toString(),
+                    targetCharacteristic.getUuid().toString());
+            return true;
+        } else if (bleName.toLowerCase().contains("ecg")
+                || bleName.toLowerCase().startsWith("ppg")
+                || bleName.toLowerCase().startsWith("imu")) {
+            BluetoothGattService targetService = findService(gatt, "6e400001");
+            if (targetService == null) {
+                android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " 未找到UUID=6e400001开头的服务");
+                return false;
+            }
+            BluetoothGattCharacteristic targetCharacteristic = findCharacteristic(targetService, "6e400003");
+            if (targetCharacteristic == null) {
+                android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " 在服务中未找到UUID=6e400003开头的特征");
+                return false;
+            }
+            startBleDataCollection(context, bleDevice,
+                    targetService.getUuid().toString(),
+                    targetCharacteristic.getUuid().toString());
+            return true;
+        }
+        android.util.Log.w("ServiceListFragment", "设备 " + bleDevice.getMac() + " 不支持自动采集");
+        return false;
+    }
+
+    public static boolean stopCollectionForDevice(Context context, BleDevice bleDevice, boolean showToastWhenIdle) {
+        if (bleDevice == null) {
+            return false;
+        }
+        String bleName = bleDevice.getName() != null ? bleDevice.getName() : "";
+        if (!isNotifyActive(bleDevice)) {
+            if (showToastWhenIdle && context != null) {
+                Toast.makeText(context, "没有正在运行的采集任务", Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
+        if (gatt == null) {
+            setNotifyActive(bleDevice, false);
+            FileUtils.endCurrentSession(bleDevice.getMac());
+            if (showToastWhenIdle && context != null) {
+                Toast.makeText(context, "设备已断开，已清除采集状态", Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        if (bleName.toLowerCase().endsWith("3.11")) {
+            BluetoothGattService targetService = findService(gatt, "0000ae30");
+            if (targetService == null) {
+                if (context != null) {
+                    Toast.makeText(context, "未找到UUID=0000ae30开头的服务", Toast.LENGTH_SHORT).show();
+                }
+                return false;
+            }
+            BluetoothGattCharacteristic targetCharacteristic = findCharacteristic(targetService, "0000ae02");
+            if (targetCharacteristic == null) {
+                if (context != null) {
+                    Toast.makeText(context, "在服务中未找到UUID=0000ae02开头的特征", Toast.LENGTH_SHORT).show();
+                }
+                return false;
+            }
+            stopBleDataCollection(context, bleDevice,
+                    targetService.getUuid().toString(),
+                    targetCharacteristic.getUuid().toString());
+            return true;
+        } else if (bleName.toLowerCase().contains("ecg")
+                || bleName.toLowerCase().startsWith("ppg")
+                || bleName.toLowerCase().startsWith("imu")) {
+            BluetoothGattService targetService = findService(gatt, "6e400001");
+            if (targetService == null) {
+                if (context != null) {
+                    Toast.makeText(context, "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
+                }
+                return false;
+            }
+            BluetoothGattCharacteristic targetCharacteristic = findCharacteristic(targetService, "6e400003");
+            if (targetCharacteristic == null) {
+                if (context != null) {
+                    Toast.makeText(context, "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
+                }
+                return false;
+            }
+            stopBleDataCollection(context, bleDevice,
+                    targetService.getUuid().toString(),
+                    targetCharacteristic.getUuid().toString());
+            return true;
+        }
+        return true;
+    }
 }

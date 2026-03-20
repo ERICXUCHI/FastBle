@@ -13,7 +13,9 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.View;
 import android.view.animation.Animation;
@@ -36,7 +38,9 @@ import androidx.core.content.ContextCompat;
 
 import com.clj.blesample.adapter.DeviceAdapter;
 import com.clj.blesample.comm.ObserverManager;
+import com.clj.blesample.operation.CharacteristicOperationFragment;
 import com.clj.blesample.operation.OperationActivity;
+import com.clj.blesample.operation.ServiceListFragment;
 import com.clj.blesample.utils.FileUtils;
 import com.clj.fastble.BleManager;
 import com.clj.fastble.callback.BleGattCallback;
@@ -62,7 +66,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private LinearLayout layout_setting;
     private TextView txt_setting;
     private Button btn_scan;
+    private Button btn_connect_all;
+    private Button btn_start_collection_all;
+    private Button btn_disconnect_all;
     private EditText et_name, et_mac, et_uuid;
+    // 新增：主页文件名前缀输入框
+    private EditText et_file_prefix;
     private Switch sw_auto;
     private ImageView img_loading;
 
@@ -72,6 +81,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     
     // 静态变量保存Application Context，供BLE回调使用
     private static Context appContext;
+    // 静态变量保存用户设置的文件名前缀
+    private static String filePrefix = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +166,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         return appContext;
     }
 
+    // 静态方法：提供当前用户设置的文件名前缀
+    public static String getFilePrefix() {
+        return filePrefix;
+    }
+
     @Override
     public void onClick(View v) {
         if (v.getId() == R.id.btn_scan) {
@@ -171,6 +187,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 layout_setting.setVisibility(View.VISIBLE);
                 txt_setting.setText(getString(R.string.retrieve_search_settings));
             }
+        } else if (v.getId() == R.id.btn_connect_all) {
+            connectAllDevices();
+        } else if (v.getId() == R.id.btn_start_collection_all) {
+            startCollectionAll();
+        } else if (v.getId() == R.id.btn_disconnect_all) {
+            disconnectAllDevices();
         }
     }
 
@@ -182,10 +204,36 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         btn_scan.setText(getString(R.string.start_scan));
         btn_scan.setOnClickListener(this);
 
+        btn_connect_all = (Button) findViewById(R.id.btn_connect_all);
+        btn_connect_all.setOnClickListener(this);
+
+        btn_start_collection_all = (Button) findViewById(R.id.btn_start_collection_all);
+        btn_start_collection_all.setOnClickListener(this);
+
+        btn_disconnect_all = (Button) findViewById(R.id.btn_disconnect_all);
+        btn_disconnect_all.setOnClickListener(this);
+
         et_name = (EditText) findViewById(R.id.et_name);
         et_mac = (EditText) findViewById(R.id.et_mac);
         et_uuid = (EditText) findViewById(R.id.et_uuid);
+        et_file_prefix = (EditText) findViewById(R.id.et_file_prefix);
         sw_auto = (Switch) findViewById(R.id.sw_auto);
+
+        // 监听文件名前缀输入变化，实时更新静态变量
+        if (et_file_prefix != null) {
+            et_file_prefix.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    filePrefix = s.toString().trim();
+                }
+            });
+        }
 
         layout_setting = (LinearLayout) findViewById(R.id.layout_setting);
         txt_setting = (TextView) findViewById(R.id.txt_setting);
@@ -211,6 +259,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             @Override
             public void onDisConnect(final BleDevice bleDevice) {
                 if (BleManager.getInstance().isConnected(bleDevice)) {
+                    // 用户主动点击断开时，先停止采集再断开连接
+                    ServiceListFragment.stopCollectionForDevice(MainActivity.this, bleDevice, false);
                     BleManager.getInstance().disconnect(bleDevice);
                 }
             }
@@ -232,7 +282,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         try {
             List<BleDevice> deviceList = BleManager.getInstance().getAllConnectedDevice();
             if (mDeviceAdapter != null) {
-                mDeviceAdapter.clearConnectedDevice();
                 for (BleDevice bleDevice : deviceList) {
                     mDeviceAdapter.addDevice(bleDevice);
                 }
@@ -309,13 +358,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 String deviceName = bleDevice.getName();
                 Log.d(TAG, "扫描到设备: " + (deviceName != null ? deviceName : "未知设备") + " MAC: " + bleDevice.getMac());
                 
-                // 简单过滤：只显示以"i"开头的设备
-                if (deviceName != null && (deviceName.toLowerCase().startsWith("imu") || deviceName.toLowerCase().startsWith("ecg") || deviceName.toLowerCase().startsWith("ppg")) ) {
-                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (imu or ecg or ppg)");
+                // 只显示名称中包含 ECG 的设备
+                if (deviceName != null && deviceName.toLowerCase().contains("ecg")) {
+                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (ECG)");
                     mDeviceAdapter.addDevice(bleDevice);
                     mDeviceAdapter.notifyDataSetChanged();
                 } else {
-                    Log.d(TAG, "✗ 跳过设备: " + deviceName + " (不以i开头)");
+                    Log.d(TAG, "✗ 跳过设备: " + deviceName + " (名称不含 ECG)");
                 }
             }
 
@@ -341,12 +390,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 img_loading.setVisibility(View.INVISIBLE);
                 btn_scan.setText(getString(R.string.start_scan));
                 progressDialog.dismiss();
-                Toast.makeText(MainActivity.this, getString(R.string.connect_fail), Toast.LENGTH_LONG).show();
+                Toast.makeText(MainActivity.this, getString(R.string.connect_fail), Toast.LENGTH_SHORT).show();
             }
 
             @Override
             public void onConnectSuccess(BleDevice bleDevice, BluetoothGatt gatt, int status) {
                 progressDialog.dismiss();
+                // 连接成功时，清除该设备的通知状态，确保每次新连接都是干净的状态
+                ServiceListFragment.clearNotifyStatus(bleDevice);
+                CharacteristicOperationFragment.clearNotifyStatus(bleDevice);
                 mDeviceAdapter.addDevice(bleDevice);
                 mDeviceAdapter.notifyDataSetChanged();
             }
@@ -355,13 +407,16 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             public void onDisConnected(boolean isActiveDisConnected, BleDevice bleDevice, BluetoothGatt gatt, int status) {
                 progressDialog.dismiss();
 
+                // 无论主动还是被动断开，都尝试停止采集并结束会话（幂等）
+                ServiceListFragment.stopCollectionForDevice(MainActivity.this, bleDevice, false);
+
                 mDeviceAdapter.removeDevice(bleDevice);
                 mDeviceAdapter.notifyDataSetChanged();
 
                 if (isActiveDisConnected) {
-                    Toast.makeText(MainActivity.this, getString(R.string.active_disconnected), Toast.LENGTH_LONG).show();
+                    // Toast.makeText(MainActivity.this, getString(R.string.active_disconnected), Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(MainActivity.this, getString(R.string.disconnected), Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, getString(R.string.disconnected), Toast.LENGTH_SHORT).show();
                     ObserverManager.getInstance().notifyObserver(bleDevice);
                 }
 
@@ -429,7 +484,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private void checkPermissions() {
         BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
         if (!bluetoothAdapter.isEnabled()) {
-            Toast.makeText(this, getString(R.string.please_open_blue), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, getString(R.string.please_open_blue), Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -527,6 +582,92 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 setScanRule();
                 startScan();
             }
+        }
+    }
+
+    /**
+     * 连接所有扫描到的设备
+     */
+    private void connectAllDevices() {
+        if (mDeviceAdapter == null) {
+            Toast.makeText(this, "设备列表为空", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<BleDevice> allDevices = new ArrayList<>();
+        // 获取适配器中的所有设备
+        for (int i = 0; i < mDeviceAdapter.getCount(); i++) {
+            BleDevice device = mDeviceAdapter.getItem(i);
+            if (device != null && !BleManager.getInstance().isConnected(device)) {
+                // clear notify status
+                ServiceListFragment.clearNotifyStatus(device);
+                CharacteristicOperationFragment.clearNotifyStatus(device);
+                allDevices.add(device);
+            }
+        }
+
+        if (allDevices.isEmpty()) {
+            Toast.makeText(this, "没有可连接的设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+
+        // 逐个连接设备，添加延迟避免同时连接过多设备
+        for (int i = 0; i < allDevices.size(); i++) {
+            final BleDevice device = allDevices.get(i);
+            final int index = i;
+            new android.os.Handler().postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    connect(device);
+                }
+            }, index * 1000); // 每个设备间隔500ms连接
+            Toast.makeText(this, "连接 " + device.getName(), Toast.LENGTH_SHORT).show();
+
+        }
+
+
+    }
+
+    /**
+     * 对所有已连接的设备开始采集
+     */
+    private void startCollectionAll() {
+        List<BleDevice> connectedDevices = BleManager.getInstance().getAllConnectedDevice();
+        if (connectedDevices == null || connectedDevices.isEmpty()) {
+            Toast.makeText(this, "没有已连接的设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        int successCount = 0;
+        for (BleDevice device : connectedDevices) {
+            if (ServiceListFragment.startCollectionForDevice(this, device)) {
+                successCount++;
+            }
+        }
+
+        if (successCount > 0) {
+            Toast.makeText(this, "已为 " + successCount + " 个设备开始采集", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "没有设备成功开始采集", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * 断开所有已连接的设备
+     */
+    private void disconnectAllDevices() {
+        List<BleDevice> connectedDevices = BleManager.getInstance().getAllConnectedDevice();
+        if (connectedDevices == null || connectedDevices.isEmpty()) {
+            Toast.makeText(this, "没有已连接的设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Toast.makeText(this, "正在断开 " + connectedDevices.size() + " 个设备", Toast.LENGTH_SHORT).show();
+        for (BleDevice device : connectedDevices) {
+            // 先停止采集再断开
+            ServiceListFragment.stopCollectionForDevice(this, device, false);
+            BleManager.getInstance().disconnect(device);
         }
     }
 

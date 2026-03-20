@@ -54,8 +54,16 @@ public class FileUtils {
                 dataDir.mkdirs();
             }
             
-            // 创建会话文件，包含设备MAC地址
-            String fileName = "6MWT_" + sessionTime + "_" + deviceName.replace(":", "") + ".txt";
+            // 创建会话文件名：优先使用主页输入的文件名前缀，否则使用默认前缀
+            String userPrefix = com.clj.blesample.MainActivity.getFilePrefix();
+            String baseName;
+            if (userPrefix != null && userPrefix.trim().length() > 0) {
+                // 简单清理一下文件名中不安全的字符
+                baseName = userPrefix.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+            } else {
+                baseName = "6MWT";
+            }
+            String fileName = baseName + "_" + deviceName.replaceAll("[\\\\/:*?\"<>|]", "_") + "_" + sessionTime + ".txt";
             String sessionFile = new File(dataDir, fileName).getAbsolutePath();
             
             // 写入会话开始信息

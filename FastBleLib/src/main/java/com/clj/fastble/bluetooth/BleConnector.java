@@ -408,6 +408,13 @@ public class BleConnector {
             return;
         }
 
+        int properties = mCharacteristic.getProperties();
+        if ((properties & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+            mCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        } else if ((properties & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) {
+            mCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+        }
+
         if (mCharacteristic.setValue(data)) {
             handleCharacteristicWriteCallback(bleWriteCallback, uuid_write);
             if (!mBluetoothGatt.writeCharacteristic(mCharacteristic)) {

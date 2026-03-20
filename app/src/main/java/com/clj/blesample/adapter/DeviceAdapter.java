@@ -27,7 +27,18 @@ public class DeviceAdapter extends BaseAdapter {
     }
 
     public void addDevice(BleDevice bleDevice) {
-        removeDevice(bleDevice);
+        if (bleDevice == null) {
+            return;
+        }
+        // 如果列表中已存在该设备，则只更新数据，不改变原来的位置
+        for (int i = 0; i < bleDeviceList.size(); i++) {
+            BleDevice device = bleDeviceList.get(i);
+            if (bleDevice.getKey().equals(device.getKey())) {
+                bleDeviceList.set(i, bleDevice);
+                return;
+            }
+        }
+        // 不存在时再追加到列表末尾（仅第一次扫描到时会改变长度）
         bleDeviceList.add(bleDevice);
     }
 

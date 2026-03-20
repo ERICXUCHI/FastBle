@@ -40,6 +40,7 @@
             android:hint="@string/setting_name"
             android:paddingLeft="5dp"
             android:paddingRight="5dp"
+            android:text="ECG"
             android:textSize="13sp" />
 
         <EditText
@@ -79,6 +80,19 @@
         android:background="#eeeeee"
         android:padding="10dp" />
 
+    <!-- 独立在主界面的姓名输入框，位于开始扫描按钮上方 -->
+    <EditText
+        android:id="@+id/et_file_prefix"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginTop="10dp"
+        android:hint="姓名(必填)"
+        android:paddingLeft="5dp"
+        android:paddingRight="5dp"
+        android:textSize="13sp" />
+
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -103,6 +117,41 @@
             android:visibility="invisible" />
 
     </RelativeLayout>
+
+    <!-- 批量操作按钮 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="10dp"
+        android:gravity="center">
+
+        <Button
+            android:id="@+id/btn_connect_all"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="5dp"
+            android:text="全部连接" />
+
+        <Button
+            android:id="@+id/btn_start_collection_all"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="5dp"
+            android:layout_marginEnd="5dp"
+            android:text="开始采集" />
+
+        <Button
+            android:id="@+id/btn_disconnect_all"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="5dp"
+            android:text="全部断开" />
+
+    </LinearLayout>
 
     <ListView
         android:id="@+id/list_device"

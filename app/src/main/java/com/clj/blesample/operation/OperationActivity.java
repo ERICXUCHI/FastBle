@@ -60,8 +60,10 @@ public class OperationActivity extends AppCompatActivity implements Observer {
     public void disConnected(BleDevice device) {
         if (device != null && bleDevice != null && device.getKey().equals(bleDevice.getKey())) {
             android.util.Log.d("OperationActivity", "设备断开连接: " + device.getName());
+            // 蓝牙断开时，自动停止采集
+            ServiceListFragment.stopCollectionForDevice(this, device, false);
             // 显示Toast提示设备断开，但不退出程序
-            android.widget.Toast.makeText(this, "BLE设备已断开连接，但程序继续运行", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, "BLE设备已断开连接，但程序继续运行", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 

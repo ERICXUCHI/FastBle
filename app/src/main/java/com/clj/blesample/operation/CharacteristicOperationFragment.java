@@ -75,6 +75,18 @@ public class CharacteristicOperationFragment extends Fragment {
     }
     
     /**
+     * 清除指定设备的通知状态（用于设备断开或重新连接时）
+     */
+    public static void clearNotifyStatus(BleDevice bleDevice) {
+        if (bleDevice != null) {
+            String deviceKey = bleDevice.getMac();
+            deviceNotifyStatus.remove(deviceKey);
+            deviceIndicateStatus.remove(deviceKey);
+            android.util.Log.d("CharacteristicOperationFragment", "已清除设备通知状态: " + deviceKey);
+        }
+    }
+    
+    /**
      * 设置当前设备的指示状态
      */
     private void setIndicateActive(boolean active) {
