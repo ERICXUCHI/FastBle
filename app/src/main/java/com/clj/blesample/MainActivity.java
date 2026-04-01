@@ -12,6 +12,8 @@ import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -47,12 +49,14 @@ import com.clj.fastble.callback.BleGattCallback;
 import com.clj.fastble.callback.BleMtuChangedCallback;
 import com.clj.fastble.callback.BleRssiCallback;
 import com.clj.fastble.callback.BleScanCallback;
+import com.clj.fastble.callback.BleWriteCallback;
 import com.clj.fastble.data.BleDevice;
 import com.clj.fastble.exception.BleException;
 import com.clj.fastble.scan.BleScanRuleConfig;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 
@@ -67,8 +71,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private TextView txt_setting;
     private Button btn_scan;
     private Button btn_connect_all;
+    private Button btn_reset_all;
     private Button btn_start_collection_all;
     private Button btn_disconnect_all;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private EditText et_name, et_mac, et_uuid;
     // 新增：主页文件名前缀输入框
     private EditText et_file_prefix;
@@ -189,6 +196,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             }
         } else if (v.getId() == R.id.btn_connect_all) {
             connectAllDevices();
+        } else if (v.getId() == R.id.btn_reset_all) {
+            resetAllSensorDevices();
         } else if (v.getId() == R.id.btn_start_collection_all) {
             startCollectionAll();
         } else if (v.getId() == R.id.btn_disconnect_all) {
@@ -206,6 +215,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         btn_connect_all = (Button) findViewById(R.id.btn_connect_all);
         btn_connect_all.setOnClickListener(this);
+
+        btn_reset_all = (Button) findViewById(R.id.btn_reset_all);
+        btn_reset_all.setOnClickListener(this);
 
         btn_start_collection_all = (Button) findViewById(R.id.btn_start_collection_all);
         btn_start_collection_all.setOnClickListener(this);
@@ -337,6 +349,14 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         BleManager.getInstance().initScanRule(scanRuleConfig);
     }
 
+    private static boolean isImuEcgPpgPrefix(String deviceName) {
+        if (deviceName == null) {
+            return false;
+        }
+        String l = deviceName.toLowerCase(Locale.ROOT);
+        return l.startsWith("imu") || l.startsWith("ecg") || l.startsWith("ppg");
+    }
+
     private void startScan() {
         BleManager.getInstance().scan(new BleScanCallback() {
             @Override
@@ -358,13 +378,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 String deviceName = bleDevice.getName();
                 Log.d(TAG, "扫描到设备: " + (deviceName != null ? deviceName : "未知设备") + " MAC: " + bleDevice.getMac());
                 
-                // 只显示名称中包含 ECG 的设备
-                if (deviceName != null && deviceName.toLowerCase().contains("ecg")) {
-                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (ECG)");
+                if (deviceName != null && isImuEcgPpgPrefix(deviceName)) {
+                    Log.d(TAG, "✓ 显示设备: " + deviceName + " (IMU/ECG/PPG)");
                     mDeviceAdapter.addDevice(bleDevice);
                     mDeviceAdapter.notifyDataSetChanged();
                 } else {
-                    Log.d(TAG, "✗ 跳过设备: " + deviceName + " (名称不含 ECG)");
+                    Log.d(TAG, "✗ 跳过设备: " + deviceName);
                 }
             }
 
@@ -378,6 +397,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     private void connect(final BleDevice bleDevice) {
+        connect(bleDevice, null);
+    }
+
+    /**
+     * @param batchPersonName 非空时：连接成功后按「姓名+设备名+时间戳」建文件并开启 NUS 通知(6e400003) 与可写通道(6e400002 就绪)
+     */
+    private void connect(final BleDevice bleDevice, final String batchPersonName) {
         BleManager.getInstance().connect(bleDevice, new BleGattCallback() {
             @Override
             public void onStartConnect() {
@@ -396,29 +422,35 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             @Override
             public void onConnectSuccess(BleDevice bleDevice, BluetoothGatt gatt, int status) {
                 progressDialog.dismiss();
-                // 连接成功时，清除该设备的通知状态，确保每次新连接都是干净的状态
                 ServiceListFragment.clearNotifyStatus(bleDevice);
                 CharacteristicOperationFragment.clearNotifyStatus(bleDevice);
                 mDeviceAdapter.addDevice(bleDevice);
                 mDeviceAdapter.notifyDataSetChanged();
+
+                if (batchPersonName != null && !batchPersonName.isEmpty()
+                        && ServiceListFragment.isNusSensorDevice(bleDevice)) {
+                    boolean opened = ServiceListFragment.openBatchNusStream(MainActivity.this, bleDevice, batchPersonName);
+                    if (opened) {
+                        FileUtils.appendSessionLog(bleDevice.getMac(), "[事件] 批量连接已建立会话并开启 NUS");
+                    }
+                }
             }
 
             @Override
             public void onDisConnected(boolean isActiveDisConnected, BleDevice bleDevice, BluetoothGatt gatt, int status) {
                 progressDialog.dismiss();
 
-                // 无论主动还是被动断开，都尝试停止采集并结束会话（幂等）
-                ServiceListFragment.stopCollectionForDevice(MainActivity.this, bleDevice, false);
+                // ServiceListFragment.stopCollectionForDevice(MainActivity.this, bleDevice, false);
 
                 mDeviceAdapter.removeDevice(bleDevice);
                 mDeviceAdapter.notifyDataSetChanged();
 
-                if (isActiveDisConnected) {
-                    // Toast.makeText(MainActivity.this, getString(R.string.active_disconnected), Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(MainActivity.this, getString(R.string.disconnected), Toast.LENGTH_SHORT).show();
-                    ObserverManager.getInstance().notifyObserver(bleDevice);
-                }
+                // if (isActiveDisConnected) {
+                //     // Toast.makeText(MainActivity.this, getString(R.string.active_disconnected), Toast.LENGTH_SHORT).show();
+                // } else {
+                //     Toast.makeText(MainActivity.this, getString(R.string.disconnected), Toast.LENGTH_SHORT).show();
+                //     ObserverManager.getInstance().notifyObserver(bleDevice);
+                // }
 
             }
         });
@@ -585,77 +617,126 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
     }
 
-    /**
-     * 连接所有扫描到的设备
-     */
+    private String requirePersonNameForBatch() {
+        String name = filePrefix != null ? filePrefix.trim() : "";
+        if (TextUtils.isEmpty(name) && et_file_prefix != null) {
+            name = et_file_prefix.getText() != null ? et_file_prefix.getText().toString().trim() : "";
+        }
+        if (TextUtils.isEmpty(name)) {
+            Toast.makeText(this, "请先在「姓名(必填)」中输入姓名", Toast.LENGTH_SHORT).show();
+            return null;
+        }
+        return name;
+    }
+
     private void connectAllDevices() {
         if (mDeviceAdapter == null) {
             Toast.makeText(this, "设备列表为空", Toast.LENGTH_SHORT).show();
             return;
         }
-
-        List<BleDevice> allDevices = new ArrayList<>();
-        // 获取适配器中的所有设备
-        for (int i = 0; i < mDeviceAdapter.getCount(); i++) {
-            BleDevice device = mDeviceAdapter.getItem(i);
-            if (device != null && !BleManager.getInstance().isConnected(device)) {
-                // clear notify status
-                ServiceListFragment.clearNotifyStatus(device);
-                CharacteristicOperationFragment.clearNotifyStatus(device);
-                allDevices.add(device);
-            }
-        }
-
-        if (allDevices.isEmpty()) {
-            Toast.makeText(this, "没有可连接的设备", Toast.LENGTH_SHORT).show();
+        final String person = requirePersonNameForBatch();
+        if (person == null) {
             return;
         }
 
+        List<BleDevice> allDevices = new ArrayList<>();
+        for (int i = 0; i < mDeviceAdapter.getCount(); i++) {
+            BleDevice device = mDeviceAdapter.getItem(i);
+            if (device == null || BleManager.getInstance().isConnected(device)) {
+                continue;
+            }
+            if (!isImuEcgPpgPrefix(device.getName())) {
+                continue;
+            }
+            ServiceListFragment.clearNotifyStatus(device);
+            CharacteristicOperationFragment.clearNotifyStatus(device);
+            allDevices.add(device);
+        }
 
-        // 逐个连接设备，添加延迟避免同时连接过多设备
+        if (allDevices.isEmpty()) {
+            Toast.makeText(this, "没有可连接的 IMU/ECG/PPG 设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         for (int i = 0; i < allDevices.size(); i++) {
             final BleDevice device = allDevices.get(i);
             final int index = i;
-            new android.os.Handler().postDelayed(new Runnable() {
+            mainHandler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    connect(device);
+                    connect(device, person);
                 }
-            }, index * 1000); // 每个设备间隔500ms连接
-            Toast.makeText(this, "连接 " + device.getName(), Toast.LENGTH_SHORT).show();
-
+            }, index * 1000L);
+            Toast.makeText(this, "将连接: " + device.getName(), Toast.LENGTH_SHORT).show();
         }
-
-
     }
 
-    /**
-     * 对所有已连接的设备开始采集
-     */
-    private void startCollectionAll() {
+    private void resetAllSensorDevices() {
         List<BleDevice> connectedDevices = BleManager.getInstance().getAllConnectedDevice();
         if (connectedDevices == null || connectedDevices.isEmpty()) {
             Toast.makeText(this, "没有已连接的设备", Toast.LENGTH_SHORT).show();
             return;
         }
-
-        int successCount = 0;
+        int n = 0;
         for (BleDevice device : connectedDevices) {
-            if (ServiceListFragment.startCollectionForDevice(this, device)) {
-                successCount++;
+            if (ServiceListFragment.isNusSensorDevice(device)) {
+                ServiceListFragment.writeNusAsciiWithLog(this, device, "reset", null);
+                n++;
             }
         }
-
-        if (successCount > 0) {
-            Toast.makeText(this, "已为 " + successCount + " 个设备开始采集", Toast.LENGTH_SHORT).show();
+        if (n > 0) {
+            Toast.makeText(this, "已向 " + n + " 个设备发送 reset", Toast.LENGTH_SHORT).show();
         } else {
-            Toast.makeText(this, "没有设备成功开始采集", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "没有 IMU/ECG/PPG 设备可重设", Toast.LENGTH_SHORT).show();
         }
     }
 
-    /**
-     * 断开所有已连接的设备
-     */
+    private void startCollectionAll() {
+        final String person = requirePersonNameForBatch();
+        if (person == null) {
+            return;
+        }
+        List<BleDevice> connectedDevices = BleManager.getInstance().getAllConnectedDevice();
+        if (connectedDevices == null || connectedDevices.isEmpty()) {
+            Toast.makeText(this, "没有已连接的设备", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String seven = person.length() <= 7 ? person : person.substring(0, 7);
+        int n = 0;
+        for (final BleDevice device : connectedDevices) {
+            if (!ServiceListFragment.isNusSensorDevice(device)) {
+                continue;
+            }
+            n++;
+            ServiceListFragment.writeNusAsciiWithLog(this, device, "start", new BleWriteCallback() {
+                @Override
+                public void onWriteSuccess(int current, int total, byte[] justWrite) {
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                Thread.sleep(1000);
+                            } catch (InterruptedException e) {
+                                throw new RuntimeException(e);
+                            }
+                            ServiceListFragment.writeNusAsciiWithLog(MainActivity.this, device, seven, null);
+                        }
+                    }, 150);
+                }
+
+                @Override
+                public void onWriteFailure(com.clj.fastble.exception.BleException exception) {
+                    FileUtils.appendSessionLog(device.getMac(), "[事件] start 发送失败，跳过姓名前缀: " + exception);
+                }
+            });
+        }
+        if (n > 0) {
+            Toast.makeText(this, "已向 " + n + " 个设备发送 start + \"" + seven + "\"", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "没有 IMU/ECG/PPG 设备", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void disconnectAllDevices() {
         List<BleDevice> connectedDevices = BleManager.getInstance().getAllConnectedDevice();
         if (connectedDevices == null || connectedDevices.isEmpty()) {
@@ -663,12 +744,45 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             return;
         }
 
-        Toast.makeText(this, "正在断开 " + connectedDevices.size() + " 个设备", Toast.LENGTH_SHORT).show();
-        for (BleDevice device : connectedDevices) {
-            // 先停止采集再断开
-            ServiceListFragment.stopCollectionForDevice(this, device, false);
-            BleManager.getInstance().disconnect(device);
+        final List<BleDevice> snapshot = new ArrayList<>(connectedDevices);
+        disconnectAllSendStopThenDisconnect(snapshot, 0);
+    }
+
+    private void disconnectAllSendStopThenDisconnect(final List<BleDevice> devices, final int index) {
+        if (index >= devices.size()) {
+            for (BleDevice d : devices) {
+                ServiceListFragment.stopCollectionForDevice(MainActivity.this, d, false);
+                BleManager.getInstance().disconnect(d);
+            }
+            Toast.makeText(this, "已发送 stop 并断开 " + devices.size() + " 个设备", Toast.LENGTH_SHORT).show();
+            return;
         }
+        final BleDevice d = devices.get(index);
+        if (!ServiceListFragment.isNusSensorDevice(d)) {
+            disconnectAllSendStopThenDisconnect(devices, index + 1);
+            return;
+        }
+        ServiceListFragment.writeNusAsciiWithLog(this, d, "stop", new BleWriteCallback() {
+            @Override
+            public void onWriteSuccess(int current, int total, byte[] justWrite) {
+                mainHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        disconnectAllSendStopThenDisconnect(devices, index + 1);
+                    }
+                }, 80);
+            }
+
+            @Override
+            public void onWriteFailure(com.clj.fastble.exception.BleException exception) {
+                mainHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        disconnectAllSendStopThenDisconnect(devices, index + 1);
+                    }
+                }, 80);
+            }
+        });
     }
 
 }

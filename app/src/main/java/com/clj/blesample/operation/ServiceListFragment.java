@@ -28,6 +28,7 @@ import com.clj.fastble.callback.BleNotifyCallback;
 import com.clj.fastble.callback.BleWriteCallback;
 import com.clj.fastble.data.BleDevice;
 import com.clj.fastble.exception.BleException;
+import com.clj.fastble.exception.OtherException;
 import com.clj.fastble.utils.HexUtil;
 import com.clj.blesample.utils.FileUtils;
 
@@ -35,6 +36,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @TargetApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
@@ -159,7 +161,7 @@ public class ServiceListFragment extends Fragment {
         }
         mResultAdapter.notifyDataSetChanged();
 
-        if (gatt != null && isEcgDevice(bleDevice) && !isNotifyActive(bleDevice)) {
+        if (gatt != null && isNusSensorDevice(bleDevice) && !isNotifyActive(bleDevice)) {
             BluetoothGattService nusService = findService(gatt, "6e400001");
             if (nusService != null) {
                 BluetoothGattCharacteristic notifyCh = findCharacteristic(nusService, "6e400003");
@@ -170,9 +172,14 @@ public class ServiceListFragment extends Fragment {
         }
     }
 
-    private static boolean isEcgDevice(BleDevice bleDevice) {
+    /** 设备名以 IMU / ECG / PPG 开头（不区分大小写），与主页扫描规则一致 */
+    public static boolean isNusSensorDevice(BleDevice bleDevice) {
         String n = bleDevice != null ? bleDevice.getName() : null;
-        return n != null && n.toLowerCase().contains("ecg");
+        if (n == null) {
+            return false;
+        }
+        String l = n.toLowerCase(Locale.ROOT);
+        return l.startsWith("imu") || l.startsWith("ecg") || l.startsWith("ppg");
     }
 
     private static final String ECG_CMD_LINE_ENDING = "\r\n";
@@ -190,8 +197,8 @@ public class ServiceListFragment extends Fragment {
             Toast.makeText(getActivity(), "设备未连接", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!isEcgDevice(bleDevice)) {
-            Toast.makeText(getActivity(), "非 ECG 设备", Toast.LENGTH_SHORT).show();
+        if (!isNusSensorDevice(bleDevice)) {
+            Toast.makeText(getActivity(), "非 IMU/ECG/PPG 设备", Toast.LENGTH_SHORT).show();
             return;
         }
         BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
@@ -252,6 +259,116 @@ public class ServiceListFragment extends Fragment {
                         });
                     }
                 });
+    }
+
+    /**
+     * 经 Nordic UART 可写特征发送一行 UTF-8（自动追加 CRLF），并把结果写入该设备会话 txt。
+     */
+    public static void writeNusAsciiWithLog(final Context context, final BleDevice bleDevice,
+                                            final String asciiPayloadWithoutLineEnding,
+                                            final BleWriteCallback outerCallback) {
+        if (bleDevice == null || asciiPayloadWithoutLineEnding == null) {
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("参数无效"));
+            }
+            return;
+        }
+        if (!isNusSensorDevice(bleDevice)) {
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("非 IMU/ECG/PPG 设备"));
+            }
+            return;
+        }
+        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
+        if (gatt == null) {
+            FileUtils.appendSessionLog(bleDevice.getMac(), "[TX FAIL] " + asciiPayloadWithoutLineEnding + " (无GATT)");
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("GATT 不可用"));
+            }
+            return;
+        }
+        BluetoothGattService service = findService(gatt, "6e400001");
+        if (service == null) {
+            FileUtils.appendSessionLog(bleDevice.getMac(), "[TX FAIL] " + asciiPayloadWithoutLineEnding + " (无NUS服务)");
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("未找到 NUS 服务"));
+            }
+            return;
+        }
+        BluetoothGattCharacteristic writeCh = findCharacteristic(service, "6e400002");
+        if (writeCh == null) {
+            FileUtils.appendSessionLog(bleDevice.getMac(), "[TX FAIL] " + asciiPayloadWithoutLineEnding + " (无可写特征)");
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("未找到可写特征"));
+            }
+            return;
+        }
+        int props = writeCh.getProperties();
+        if ((props & BluetoothGattCharacteristic.PROPERTY_WRITE) == 0
+                && (props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) == 0) {
+            FileUtils.appendSessionLog(bleDevice.getMac(), "[TX FAIL] " + asciiPayloadWithoutLineEnding + " (特征不可写)");
+            if (outerCallback != null) {
+                outerCallback.onWriteFailure(new OtherException("特征不可写"));
+            }
+            return;
+        }
+        final String serviceUuid = service.getUuid().toString();
+        final String charUuid = writeCh.getUuid().toString();
+        byte[] data = (asciiPayloadWithoutLineEnding + ECG_CMD_LINE_ENDING).getBytes(Charset.forName("UTF-8"));
+        BleManager.getInstance().write(
+                bleDevice,
+                serviceUuid,
+                charUuid,
+                data,
+                new BleWriteCallback() {
+                    @Override
+                    public void onWriteSuccess(int current, int total, byte[] justWrite) {
+                        FileUtils.appendSessionLog(bleDevice.getMac(), "[TX] " + asciiPayloadWithoutLineEnding);
+                        if (outerCallback != null) {
+                            outerCallback.onWriteSuccess(current, total, justWrite);
+                        }
+                    }
+
+                    @Override
+                    public void onWriteFailure(BleException exception) {
+                        FileUtils.appendSessionLog(bleDevice.getMac(),
+                                "[TX FAIL] " + asciiPayloadWithoutLineEnding + " " + exception);
+                        if (outerCallback != null) {
+                            outerCallback.onWriteFailure(exception);
+                        }
+                    }
+                });
+    }
+
+    /** 批量连接后：按「姓名+设备名+时间戳」建 txt，并订阅 6e400003。 */
+    public static boolean openBatchNusStream(Context context, BleDevice bleDevice, String personName) {
+        if (context == null || bleDevice == null || TextUtils.isEmpty(personName)) {
+            return false;
+        }
+        if (!isNusSensorDevice(bleDevice)) {
+            return false;
+        }
+        if (isNotifyActive(bleDevice)) {
+            android.util.Log.d("ServiceListFragment", "设备已开通知，跳过: " + bleDevice.getMac());
+            return false;
+        }
+        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
+        if (gatt == null) {
+            return false;
+        }
+        BluetoothGattService targetService = findService(gatt, "6e400001");
+        if (targetService == null) {
+            return false;
+        }
+        BluetoothGattCharacteristic notifyCh = findCharacteristic(targetService, "6e400003");
+        if (notifyCh == null) {
+            return false;
+        }
+        startBleDataCollection(context, bleDevice,
+                targetService.getUuid().toString(),
+                notifyCh.getUuid().toString(),
+                personName.trim());
+        return true;
     }
 
     private static BluetoothGattService findService(BluetoothGatt gatt, String prefix) {
@@ -339,260 +456,7 @@ public class ServiceListFragment extends Fragment {
         }
     }
 
-    /**
-     * 执行自动操作：查找UUID=0000ae30开头的服务，然后查找UUID=0000ae01开头的特征，写入HEX指令"29"
-     */
-    private void performAutoConnectOperation() {
-        BleDevice bleDevice = ((OperationActivity) getActivity()).getBleDevice();
-        if (bleDevice == null) {
-            Toast.makeText(getActivity(), "设备未连接", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 获取GATT连接
-        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
-        if (gatt == null) {
-            Toast.makeText(getActivity(), "GATT连接不可用", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        String BleName = bleDevice.getName();
-
-//        Toast.makeText(getActivity(), BleName, Toast.LENGTH_SHORT).show();
-
-        if (BleName.toLowerCase().endsWith("3.11")) {
-            // 查找UUID=0000ae30开头的服务
-            BluetoothGattService targetService = null;
-            for (BluetoothGattService service : gatt.getServices()) {
-                String serviceUuid = service.getUuid().toString().toLowerCase();
-                if (serviceUuid.startsWith("0000ae30")) {
-                    targetService = service;
-                    break;
-                }
-            }
-
-            if (targetService == null) {
-                Toast.makeText(getActivity(), "未找到UUID=0000ae30开头的服务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
-
-            // 在找到的服务中查找UUID=0000ae01开头的特征
-            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
-                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
-                if (characteristicUuid.startsWith("0000ae01")) {
-                    // 找到目标特征，执行写入操作
-                    // 先写入"29"
-                    writeToCharacteristic(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString(), "29");
-//                    Toast.makeText(getActivity(), "写入29成功", Toast.LENGTH_SHORT).show();
-
-                    // 再写入设置指令
-                    writeToCharacteristic(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString(), "1205ff000414010305ff0f");
-                    Toast.makeText(getActivity(), "IMU 设置成功", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-            }
-
-            Toast.makeText(getActivity(), "在服务中未找到UUID=0000ae01开头的特征", Toast.LENGTH_SHORT).show();
-        }
-        else {
-            Toast.makeText(getActivity(), "设置成功", Toast.LENGTH_SHORT).show();
-            return;
-        }
-    }
-
-    /**
-     * 向指定特征写入HEX指令"29"
-     */
-    private void writeToCharacteristic(BleDevice bleDevice, String serviceUuid, String characteristicUuid, String cmdString) {
-        byte[] data = HexUtil.hexStringToBytes(cmdString);
-        
-        if (data == null) {
-            Toast.makeText(getActivity(), "HEX数据转换失败", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 执行写入操作
-        BleManager.getInstance().write(
-                bleDevice,
-                serviceUuid,
-                characteristicUuid,
-                data,
-                new BleWriteCallback() {
-                    @Override
-                    public void onWriteSuccess(int current, int total, byte[] justWrite) {
-                        if (getActivity() != null) {
-                            getActivity().runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    
-                                }
-                            });
-                        }
-                    }
-
-                    @Override
-                    public void onWriteFailure(BleException exception) {
-                        if (getActivity() != null) {
-                            getActivity().runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Toast.makeText(getActivity(), "写入失败: " + exception.toString(), Toast.LENGTH_SHORT).show();
-                                }
-                            });
-                        }
-                    }
-                }
-        );
-    }
-
-    private void performAutoCollectionOperation() {
-        BleDevice bleDevice = ((OperationActivity) getActivity()).getBleDevice();
-        String BleName = bleDevice.getName();
-        if (bleDevice == null) {
-            Toast.makeText(getActivity(), "设备未连接", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 检查通知状态
-        if (isNotifyActive(bleDevice)) {
-            Toast.makeText(getActivity(), "通知已在运行中", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 获取GATT连接
-        BluetoothGatt gatt = BleManager.getInstance().getBluetoothGatt(bleDevice);
-        if (gatt == null) {
-            Toast.makeText(getActivity(), "GATT连接不可用", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 查找UUID=0000ae30开头的服务
-        if (BleName.toLowerCase().endsWith("3.11")) {
-            
-            BluetoothGattService targetService = null;
-            for (BluetoothGattService service : gatt.getServices()) {
-                String serviceUuid = service.getUuid().toString().toLowerCase();
-                if (serviceUuid.startsWith("0000ae30")) {
-                    targetService = service;
-                    break;
-                }
-            }
-
-            if (targetService == null) {
-                Toast.makeText(getActivity(), "未找到UUID=0000ae30开头的服务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
-
-            // 在找到的服务中查找UUID=0000ae02开头的特征
-            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
-                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
-                if (characteristicUuid.startsWith("0000ae02")) {
-                    // 找到目标特征，开启通知
-                    enableNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
-                    return;
-                }
-            }
-
-            Toast.makeText(getActivity(), "在服务中未找到UUID=0000ae02开头的特征", Toast.LENGTH_SHORT).show();
-        }
-        else if (BleName.toLowerCase().startsWith("ecg")) {
-
-            BluetoothGattService targetService = null;
-            for (BluetoothGattService service : gatt.getServices()) {
-                String serviceUuid = service.getUuid().toString().toLowerCase();
-                if (serviceUuid.startsWith("6e400001")) {
-                    targetService = service;
-                    break;
-                }
-            }
-
-            if (targetService == null) {
-                Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
-
-            // 在找到的服务中查找UUID=6e400003开头的特征
-            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
-                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
-                if (characteristicUuid.startsWith("6e400003")) {
-                    // 找到目标特征，开启通知
-                    enableNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
-                    return;
-                }
-            }
-
-            Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
-        }
-        else if (BleName.toLowerCase().startsWith("ppg")) {
-            // 查找UUID=0000ae30开头的服务
-            BluetoothGattService targetService = null;
-            for (BluetoothGattService service : gatt.getServices()) {
-                String serviceUuid = service.getUuid().toString().toLowerCase();
-                if (serviceUuid.startsWith("6e400001")) {
-                    targetService = service;
-                    break;
-                }
-            }
-
-            if (targetService == null) {
-                Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
-
-            // 在找到的服务中查找UUID=6e400003开头的特征
-            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
-                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
-                if (characteristicUuid.startsWith("6e400003")) {
-                    // 找到目标特征，开启通知
-                    enableNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
-                    return;
-                }
-            }
-            Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
-        }
-        else if (BleName.toLowerCase().startsWith("imu")) {
-            // 查找UUID=0000ae30开头的服务
-            BluetoothGattService targetService = null;
-            for (BluetoothGattService service : gatt.getServices()) {
-                String serviceUuid = service.getUuid().toString().toLowerCase();
-                if (serviceUuid.startsWith("6e400001")) {
-                    targetService = service;
-                    break;
-                }
-            }
-
-            if (targetService == null) {
-                Toast.makeText(getActivity(), "未找到UUID=6e400001开头的服务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-//            Toast.makeText(getActivity(), "找到目标服务: " + targetService.getUuid().toString(), Toast.LENGTH_SHORT).show();
-
-            // 在找到的服务中查找UUID=6e400003开头的特征
-            for (android.bluetooth.BluetoothGattCharacteristic characteristic : targetService.getCharacteristics()) {
-                String characteristicUuid = characteristic.getUuid().toString().toLowerCase();
-                if (characteristicUuid.startsWith("6e400003")) {
-                    // 找到目标特征，开启通知
-                    enableNotification(bleDevice, targetService.getUuid().toString(), characteristic.getUuid().toString());
-                    return;
-                }
-            }
-            Toast.makeText(getActivity(), "在服务中未找到UUID=6e400003开头的特征", Toast.LENGTH_SHORT).show();
-        }
-        else {
-            Toast.makeText(getActivity(), "PPG 采集成功", Toast.LENGTH_SHORT).show();
-            return;
-        }
-    }
-
+    
     /**
      * 停止采集操作
      */
@@ -737,7 +601,7 @@ public class ServiceListFragment extends Fragment {
     }
 
     private void enableNotification(BleDevice bleDevice, String serviceUuid, String characteristicUuid) {
-        startBleDataCollection(getActivity(), bleDevice, serviceUuid, characteristicUuid);
+        startBleDataCollection(getActivity(), bleDevice, serviceUuid, characteristicUuid, null);
     }
 
     private void stopNotification(BleDevice bleDevice, String serviceUuid, String characteristicUuid) {
@@ -746,12 +610,19 @@ public class ServiceListFragment extends Fragment {
 
     private static void startBleDataCollection(final Context context, final BleDevice bleDevice,
                                                String serviceUuid, final String characteristicUuid) {
+        startBleDataCollection(context, bleDevice, serviceUuid, characteristicUuid, null);
+    }
+
+    private static void startBleDataCollection(final Context context, final BleDevice bleDevice,
+                                               String serviceUuid, final String characteristicUuid,
+                                               final String concatPersonNameForFile) {
         if (context == null || bleDevice == null) {
             return;
         }
         setNotifyActive(bleDevice, true);
 
-        String sessionFile = FileUtils.startNewSession(context, bleDevice.getMac(), bleDevice.getName(), characteristicUuid);
+        String sessionFile = FileUtils.startNewSession(context, bleDevice.getMac(), bleDevice.getName(),
+                characteristicUuid, concatPersonNameForFile);
         if (sessionFile != null) {
             android.util.Log.d("BLE_SESSION", "自动采集会话已开始: " + sessionFile);
         }
@@ -764,11 +635,12 @@ public class ServiceListFragment extends Fragment {
                     @Override
                     public void onNotifySuccess() {
                         android.util.Log.d("BLE_SESSION", "通知开启成功");
+                        FileUtils.appendSessionLog(bleDevice.getMac(), "[事件] NUS 通知已开启 (6e400003)");
                         if (context instanceof android.app.Activity) {
                             ((android.app.Activity) context).runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(context, "通知开启成功，开始数据采集，退出页面后继续运行", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(context, "通知开启成功", Toast.LENGTH_SHORT).show();
                                 }
                             });
                         }
@@ -777,6 +649,7 @@ public class ServiceListFragment extends Fragment {
                     @Override
                     public void onNotifyFailure(BleException exception) {
                         setNotifyActive(bleDevice, false);
+                        FileUtils.appendSessionLog(bleDevice.getMac(), "[事件] NUS 通知开启失败: " + exception);
                         if (context instanceof android.app.Activity) {
                             ((android.app.Activity) context).runOnUiThread(new Runnable() {
                                 @Override
@@ -862,9 +735,7 @@ public class ServiceListFragment extends Fragment {
                     targetService.getUuid().toString(),
                     targetCharacteristic.getUuid().toString());
             return true;
-        } else if (bleName.toLowerCase().contains("ecg")
-                || bleName.toLowerCase().startsWith("ppg")
-                || bleName.toLowerCase().startsWith("imu")) {
+        } else if (isNusSensorDevice(bleDevice)) {
             BluetoothGattService targetService = findService(gatt, "6e400001");
             if (targetService == null) {
                 android.util.Log.e("ServiceListFragment", "设备 " + bleDevice.getMac() + " 未找到UUID=6e400001开头的服务");
@@ -923,9 +794,7 @@ public class ServiceListFragment extends Fragment {
                     targetService.getUuid().toString(),
                     targetCharacteristic.getUuid().toString());
             return true;
-        } else if (bleName.toLowerCase().contains("ecg")
-                || bleName.toLowerCase().startsWith("ppg")
-                || bleName.toLowerCase().startsWith("imu")) {
+        } else if (isNusSensorDevice(bleDevice)) {
             BluetoothGattService targetService = findService(gatt, "6e400001");
             if (targetService == null) {
                 if (context != null) {

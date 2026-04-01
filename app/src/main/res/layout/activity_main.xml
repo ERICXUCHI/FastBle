@@ -40,7 +40,6 @@
             android:hint="@string/setting_name"
             android:paddingLeft="5dp"
             android:paddingRight="5dp"
-            android:text="ECG"
             android:textSize="13sp" />
 
         <EditText
@@ -118,39 +117,66 @@
 
     </RelativeLayout>
 
-    <!-- 批量操作按钮 -->
+    <!-- 批量操作：两行各两个按钮 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="10dp"
-        android:gravity="center">
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
 
-        <Button
-            android:id="@+id/btn_connect_all"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="5dp"
-            android:text="全部连接" />
+            android:orientation="horizontal"
+            android:gravity="center">
 
-        <Button
-            android:id="@+id/btn_start_collection_all"
-            android:layout_width="0dp"
+            <Button
+                android:id="@+id/btn_connect_all"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:textSize="11sp"
+                android:text="全部连接" />
+
+            <Button
+                android:id="@+id/btn_reset_all"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:textSize="11sp"
+                android:text="全部重设" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="5dp"
-            android:layout_marginEnd="5dp"
-            android:text="开始采集" />
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal"
+            android:gravity="center">
 
-        <Button
-            android:id="@+id/btn_disconnect_all"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="5dp"
-            android:text="全部断开" />
+            <Button
+                android:id="@+id/btn_start_collection_all"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:textSize="11sp"
+                android:text="开始采集" />
 
+            <Button
+                android:id="@+id/btn_disconnect_all"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:textSize="11sp"
+                android:text="全部断开" />
+        </LinearLayout>
     </LinearLayout>
 
     <ListView

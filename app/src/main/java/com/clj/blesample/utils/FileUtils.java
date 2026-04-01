@@ -43,27 +43,40 @@ public class FileUtils {
      * @return 会话文件路径
      */
     public static String startNewSession(Context context, String deviceMac, String deviceName, String characteristicUuid) {
+        return startNewSession(context, deviceMac, deviceName, characteristicUuid, null);
+    }
+
+    /**
+     * @param concatPersonNameForFilename 非空时文件名为：姓名(清理后) + 设备名(清理后) + 时间戳 + .txt
+     */
+    public static String startNewSession(Context context, String deviceMac, String deviceName, String characteristicUuid,
+                                         String concatPersonNameForFilename) {
         try {
             // 生成会话时间戳
             String sessionTime = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
-            
+
             // 创建下载目录
             File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             File dataDir = new File(downloadsDir, FOLDER_NAME);
             if (!dataDir.exists()) {
                 dataDir.mkdirs();
             }
-            
-            // 创建会话文件名：优先使用主页输入的文件名前缀，否则使用默认前缀
-            String userPrefix = com.clj.blesample.MainActivity.getFilePrefix();
-            String baseName;
-            if (userPrefix != null && userPrefix.trim().length() > 0) {
-                // 简单清理一下文件名中不安全的字符
-                baseName = userPrefix.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+
+            String safeDevice = (deviceName != null ? deviceName : "unknown").replaceAll("[\\\\/:*?\"<>|]", "_");
+            String fileName;
+            if (concatPersonNameForFilename != null && concatPersonNameForFilename.trim().length() > 0) {
+                String safePerson = concatPersonNameForFilename.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+                fileName = safePerson + "_" + safeDevice + "_" + sessionTime + ".txt";
             } else {
-                baseName = "6MWT";
+                String userPrefix = com.clj.blesample.MainActivity.getFilePrefix();
+                String baseName;
+                if (userPrefix != null && userPrefix.trim().length() > 0) {
+                    baseName = userPrefix.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+                } else {
+                    baseName = "6MWT";
+                }
+                fileName = baseName + "_" + safeDevice + "_" + sessionTime + ".txt";
             }
-            String fileName = baseName + "_" + deviceName.replaceAll("[\\\\/:*?\"<>|]", "_") + "_" + sessionTime + ".txt";
             String sessionFile = new File(dataDir, fileName).getAbsolutePath();
             
             // 写入会话开始信息
@@ -90,6 +103,32 @@ public class FileUtils {
         } catch (Exception e) {
             Log.e(TAG, "开始新会话失败: " + e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 向当前设备活跃会话文件追加一行文本（用于记录下发的指令等）。
+     */
+    public static void appendSessionLog(String deviceMac, String line) {
+        if (deviceMac == null || line == null) {
+            return;
+        }
+        if (!deviceSessionActive.containsKey(deviceMac) || !Boolean.TRUE.equals(deviceSessionActive.get(deviceMac))) {
+            Log.w(TAG, "appendSessionLog: 无活跃会话 " + deviceMac);
+            return;
+        }
+        String sessionFile = deviceSessionFiles.get(deviceMac);
+        if (sessionFile == null) {
+            return;
+        }
+        try {
+            FileWriter writer = new FileWriter(sessionFile, true);
+            String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date());
+            writer.write(String.format("[%s] %s\n", timestamp, line));
+            writer.flush();
+            writer.close();
+        } catch (IOException e) {
+            Log.e(TAG, "appendSessionLog 失败: " + e.getMessage());
         }
     }
     
